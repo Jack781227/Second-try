@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Conquête Mondiale — Jeu de tactique hors ligne</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Arial, sans-serif; }
+  body { background: #10140f; color: #d8dcc8; min-height: 100vh; }
+  #app { max-width: 980px; margin: 0 auto; padding: 16px; }
+  h1 { color: #a8c256; letter-spacing: 2px; text-align: center; margin-bottom: 8px; }
+  h2 { color: #a8c256; margin-bottom: 10px; border-bottom: 1px solid #3a4530; padding-bottom: 6px; }
+  .bar { display: flex; gap: 18px; justify-content: center; background: #1a2117; border: 1px solid #3a4530; border-radius: 8px; padding: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+  .bar span { font-weight: bold; }
+  .res-c { color: #ffd24a; } .res-p { color: #c98f4a; } .res-e { color: #5ad1ff; }
+  button { background: #4a5d33; color: #eef2df; border: 1px solid #6d8347; border-radius: 6px; padding: 8px 14px; cursor: pointer; font-size: 14px; }
+  button:hover:not(:disabled) { background: #5d7440; }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  button.danger { background: #6d3333; border-color: #8f4747; }
+  button.primary { background: #7a5d23; border-color: #a8894a; font-weight: bold; }
+  .menu { display: flex; flex-direction: column; gap: 12px; align-items: center; margin-top: 60px; }
+  .menu button { width: 280px; padding: 14px; font-size: 17px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+  .card { background: #1a2117; border: 1px solid #3a4530; border-radius: 8px; padding: 12px; }
+  .card h3 { color: #c9d68a; margin-bottom: 4px; }
+  .card .lvl { color: #8fa06a; font-size: 13px; }
+  .card p { font-size: 13px; color: #aab49a; margin: 6px 0; }
+  .card .cost { color: #ffd24a; font-size: 13px; }
+  .row { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+  canvas { display: block; margin: 0 auto; background: #15200f; border: 1px solid #3a4530; border-radius: 8px; cursor: pointer; }
+  .msg { text-align: center; min-height: 22px; color: #ffd24a; margin: 8px 0; font-weight: bold; }
+  .legend { display: flex; gap: 16px; justify-content: center; font-size: 13px; margin-top: 8px; flex-wrap: wrap; }
+  .dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 5px; vertical-align: middle; }
+  .help { font-size: 13px; color: #aab49a; line-height: 1.6; }
+  .topbtns { display: flex; gap: 10px; justify-content: center; margin-bottom: 12px; flex-wrap: wrap; }
+  .unit-pick { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .sel-count { font-weight: bold; color: #a8c256; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+'use strict';
+
+/* ================= DONNÉES ================= */
+
+const UNITS = {
+  soldat:      { nom: 'Soldat',        icone: '🪖', hp: 12, atk: 5,  rng: 1, mv: 3, cout: { c: 50 },            desc: 'Infanterie de base.' },
+  medecin:     { nom: 'Médecin',       icone: '💊', hp: 10, atk: 2,  rng: 1, mv: 3, cout: { c: 100 },           desc: 'Soigne une unité alliée adjacente (+6 PV).', soigne: 6 },
+  mitrailleur: { nom: 'Mitrailleur',   icone: '🔫', hp: 16, atk: 7,  rng: 3, mv: 2, cout: { c: 120, p: 40 },    desc: 'Tir de suppression à distance.', req: 'armes' },
+  sniper:      { nom: 'Sniper',        icone: '🎯', hp: 9,  atk: 11, rng: 5, mv: 2, cout: { c: 150, p: 60 },    desc: 'Grande portée, gros dégâts.', req: 'snipers' },
+  tank:        { nom: 'Tank',          icone: '🛡️', hp: 45, atk: 13, rng: 2, mv: 3, cout: { c: 300, p: 150, e: 20 }, desc: 'Blindé lourd.', req: 'blindes', usine: true },
+  artillerie:  { nom: 'Artillerie',    icone: '💥', hp: 22, atk: 18, rng: 4, mv: 2, cout: { c: 250, p: 120, e: 10 }, desc: 'Très longue portée.', req: 'artillerie', usine: true },
+  helico:      { nom: 'Hélicoptère',   icone: '🚁', hp: 32, atk: 15, rng: 3, mv: 5, cout: { c: 400, p: 220, e: 60 }, desc: 'Rapide et polyvalent.', req: 'aero', usine: true },
+  avion:       { nom: 'Avion de chasse', icone: '✈️', hp: 48, atk: 22, rng: 4, mv: 6, cout: { c: 600, p: 350, e: 120 }, desc: 'Supériorité aérienne.', req: 'chasseurs', usine: true },
+};
+
+const BUILDINGS = {
+  mine:     { nom: 'Mine d’or',      icone: '⛏️', desc: '+80 crédits par bataille.', cout: 200, effet: 'credits' },
+  puits:    { nom: 'Puits de pétrole', icone: '🛢️', desc: '+40 pétrole par bataille.', cout: 250, effet: 'petrole' },
+  centrale: { nom: 'Centrale électrique', icone: '⚡', desc: '+30 énergie par bataille.', cout: 300, effet: 'energie' },
+  caserne:  { nom: 'Caserne',        icone: '🏕️', desc: '+2 unités déployables par bataille.', cout: 250, effet: 'deploiement' },
+  usine:    { nom: 'Usine militaire', icone: '🏭', desc: 'Débloque les véhicules (tank, artillerie, hélico, avion).', cout: 500, effet: 'usine' },
+  labo:     { nom: 'Laboratoire',    icone: '🔬', desc: 'Débloque les recherches technologiques.', cout: 400, effet: 'labo' },
+  tourelle: { nom: 'Tourelle de défense', icone: '🗼', desc: '+2 attaque à toutes vos unités en bataille.', cout: 350, effet: 'attaque' },
+  hopital:  { nom: 'Hôpital militaire', icone: '🏥', desc: 'Soigne 50% des PV des unités survivantes après chaque bataille.', cout: 350, effet: 'soin' },
+};
+
+const RESEARCH = [
+  { id: 'armes',      nom: 'Armes légères avancées', icone: '🔫', cout: { c: 150 },            desc: 'Débloque le Mitrailleur.' },
+  { id: 'medecine',   nom: 'Médecine militaire',     icone: '💊', cout: { c: 200 },            desc: 'Débloque le Médecin.' },
+  { id: 'snipers',    nom: 'Optique de précision',   icone: '🎯', cout: { c: 250, p: 60 },    desc: 'Débloque le Sniper.' },
+  { id: 'blindes',    nom: 'Véhicules blindés',      icone: '🛡️', cout: { c: 400, p: 100 },   desc: 'Débloque le Tank.' },
+  { id: 'artillerie', nom: 'Artillerie lourde',      icone: '💥', cout: { c: 500, p: 150 },   desc: 'Débloque l\'Artillerie.' },
+  { id: 'aero',       nom: 'Aéronautique militaire', icone: '🚁', cout: { c: 700, p: 250, e: 50 }, desc: 'Débloque l\'Hélicoptère.' },
+  { id: 'chasseurs',  nom: 'Chasseurs furtifs',      icone: '✈️', cout: { c: 1000, p: 400, e: 150 }, desc: 'Débloque l\'Avion de chasse.' },
+  { id: 'logistique', nom: 'Logistique de guerre',   icone: '📦', cout: { c: 600 },            desc: 'Réduit de 20% le coût de recrutement de toutes les unités.' },
+];
+
+const PROVINCES = [
+  { id: 'france',  nom: 'France',         x: 140, y: 300, faction: 'joueur', force: 0, adj: ['espagne','uk','allemagne','italie'] },
+  { id: 'espagne', nom: 'Espagne',        x: 105, y: 385, faction: 'vert',   force: 1, adj: ['france','afrique'] },
+  { id: 'uk',      nom: 'Royaume-Uni',    x: 130, y: 195, faction: 'or',     force: 2, adj: ['france','allemagne','scandinavie'] },
+  { id: 'allemagne', nom: 'Allemagne',    x: 265, y: 220, faction: 'or',     force: 2, adj: ['uk','france','italie','pologne','scandinavie'] },
+  { id: 'italie',  nom: 'Italie',         x: 275, y: 335, faction: 'vert',   force: 2, adj: ['france','allemagne','turquie'] },
+  { id: 'pologne', nom: 'Pologne',        x: 385, y: 210, faction: 'rouge',  force: 3, adj: ['allemagne','scandinavie','ukraine'] },
+  { id: 'scandinavie', nom: 'Scandinavie', x: 330, y: 105, faction: 'rouge',  force: 3, adj: ['uk','allemagne','pologne','russie'] },
+  { id: 'ukraine', nom: 'Ukraine',        x: 505, y: 235, faction: 'rouge',  force: 3, adj: ['pologne','russie','turquie'] },
+  { id: 'russie',  nom: 'Russie',         x: 660, y: 150, faction: 'rouge',  force: 4, adj: ['scandinavie','ukraine','turquie'] },
+  { id: 'turquie', nom: 'Turquie',        x: 455, y: 335, faction: 'or',     force: 3, adj: ['italie','ukraine','russie','egypte'] },
+  { id: 'afrique', nom: 'Afrique du Nord', x: 245, y: 445, faction: 'vert',   force: 2, adj: ['espagne','egypte'] },
+  { id: 'egypte',  nom: 'Égypte',         x: 490, y: 425, faction: 'or',     force: 4, adj: ['afrique','turquie'] },
+];
+
+const FACTION_COLORS = { joueur: '#5aa84f', rouge: '#c0392b', or: '#d4a017', vert: '#2e8b6e' };
+const FACTION_NAMES = { rouge: 'Bloc de l’Est', or: 'Alliance de l’Ouest', vert: 'Ligue du Sud' };
+
+const MAX_BUILD_LVL = 3;
+const SAVE_KEY = 'conquete_mondiale_save_v1';
+
+/* ================= ÉTAT ================= */
+
+let state = null;
+let ecran = 'menu';
+let msg = '';
+let battle = null;
+
+function nouvellePartie() {
+  state = {
+    credits: 500, petrole: 100, energie: 50,
+    buildings: {}, research: [], army: { soldat: 4 },
+    provinces: {}, tour: 1,
+  };
+  PROVINCES.forEach(p => { state.provinces[p.id] = p.faction; });
+  save(); ecran = 'carte'; msg = 'Bienvenue, Commandant ! Conquérez les 11 provinces ennemies.';
+  render();
+}
+
+function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch (e) {} }
+function load() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return false;
+    state = JSON.parse(raw); return true;
+  } catch (e) { return false; }
+}
+function resetSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e) {} }
+
+function coutUnite(id) {
+  const u = UNITS[id]; const c = { c: u.cout.c || 0, p: u.cout.p || 0, e: u.cout.e || 0 };
+  if (state.research.includes('logistique')) { c.c = Math.round(c.c * 0.8); c.p = Math.round(c.p * 0.8); c.e = Math.round(c.e * 0.8); }
+  return c;
+}
+function peutPayer(c) { return state.credits >= (c.c || 0) && state.petrole >= (c.p || 0) && state.energie >= (c.e || 0); }
+function payer(c) { state.credits -= (c.c || 0); state.petrole -= (c.p || 0); state.energie -= (c.e || 0); }
+function niveau(b) { return state.buildings[b] || 0; }
+function maxDeploiement() { return 6 + niveau('caserne') * 2; }
+
+function revenus() {
+  return {
+    c: 60 + niveau('mine') * 80 + Object.keys(state.provinces).filter(k => state.provinces[k] === 'joueur').length * 25,
+    p: 20 + niveau('puits') * 40,
+    e: 10 + niveau('centrale') * 30,
+  };
+}
+function recevoirRevenus() {
+  const r = revenus();
+  state.credits += r.c; state.petrole += r.p; state.energie += r.e;
+  return r;
+}
+
+/* ================= RENDU GÉNÉRAL ================= */
+
+const app = document.getElementById('app');
+
+function barreRessources() {
+  return '<div class="bar">' +
+    '<span class="res-c">💰 ' + state.credits + ' cr</span>' +
+    '<span class="res-p">🛢️ ' + state.petrole + ' pétrole</span>' +
+    '<span class="res-e">⚡ ' + state.energie + ' énergie</span>' +
+    '<span>📅 Bataille n°' + state.tour + '</span>' +
+    '<span>🪖 Armée: ' + totalArmee() + ' unités</span>' +
+    '</div>';
+}
+function totalArmee() { return Object.values(state.army).reduce((a, b) => a + b, 0); }
+
+function boutonsHaut() {
+  return '<div class="topbtns">' +
+    '<button onclick="aller(\'carte\')">🗺️ Carte du monde</button>' +
+    '<button onclick="aller(\'base\')">🏗️ Ma base</button>' +
+    '<button onclick="aller(\'recrutement\')">🪖 Recrutement</button>' +
+    '<button onclick="aller(\'labo\')">🔬 Laboratoire</button>' +
+    '<button onclick="aller(\'aide\')">❓ Aide</button>' +
+    '<button class="danger" onclick="supprimerSauvegarde()">🗑️ Nouvelle partie</button>' +
+    '</div>';
+}
+
+function aller(e) { ecran = e; msg = ''; battle = null; render(); }
+function supprimerSauvegarde() {
+  if (confirm('Supprimer la sauvegarde et recommencer une nouvelle partie ?')) { resetSave(); nouvellePartie(); }
+}
+
+function render() {
+  if (ecran === 'menu') return renderMenu();
+  if (!state) { ecran = 'menu'; return renderMenu(); }
+  let html = '<h1>⚔️ CONQUÊTE MONDIALE ⚔️</h1>' + barreRessources() + boutonsHaut() + '<div class="msg">' + msg + '</div>';
+  if (ecran === 'carte') html += renderCarte();
+  else if (ecran === 'base') html += renderBase();
+  else if (ecran === 'recrutement') html += renderRecrutement();
+  else if (ecran === 'labo') html += renderLabo();
+  else if (ecran === 'prepa') html += renderPrepa();
+  else if (ecran === 'bataille') html += renderBataille();
+  else if (ecran === 'aide') html += renderAide();
+  app.innerHTML = html;
+  if (ecran === 'bataille') dessinerBataille();
+  if (ecran === 'carte') dessinerCarte();
+}
+
+function renderMenu() {
+  const aSauvegarde = load();
+  app.innerHTML = '<div class="menu">' +
+    '<h1>⚔️ CONQUÊTE MONDIALE ⚔️</h1>' +
+    '<p style="color:#aab49a">Jeu de tactique 100% hors ligne — développez votre base, recrutez votre armée, conquérez le monde.</p>' +
+    '<button class="primary" onclick="nouvellePartie()">▶️ Nouvelle partie</button>' +
+    (aSauvegarde ? '<button onclick="continuerPartie()">💾 Continuer la partie</button>' : '') +
+    '<button onclick="ecran=\'aide\';state=state||null;renderAideMenu()">❓ Comment jouer</button>' +
+    '</div>';
+}
+function continuerPartie() { load(); ecran = 'carte'; msg = 'Partie restaurée. Bonne chance, Commandant !'; render(); }
+function renderAideMenu() {
+  app.innerHTML = '<div class="menu"><h1>❓ Aide</h1>' + aideHtml() + '<button onclick="renderMenu()">⬅️ Retour</button></div>';
+}
+function aideHtml() {
+  return '<div class="help" style="max-width:640px;text-align:left">' +
+    '<b>🎯 Objectif :</b> conquérir les 11 provinces ennemies sur la carte du monde.<br><br>' +
+    '<b>🗺️ Carte :</b> cliquez sur une province ennemie <i>adjacente</i> à votre territoire pour lancer une bataille. Gagnez la bataille pour la capturer.<br><br>' +
+    '<b>🏗️ Base :</b> construisez des bâtiments (mines, puits, centrale, caserne, usine, labo, tourelle, hôpital) pour générer des ressources et débloquer du contenu. Chaque bâtiment a 3 niveaux.<br><br>' +
+    '<b>🪖 Recrutement :</b> achetez des unités avec vos ressources. Les unités avancées demandent des recherches et/ou l\'usine.<br><br>' +
+    '<b>🔬 Laboratoire :</b> lancez des recherches pour débloquer de meilleures unités.<br><br>' +
+    '<b>⚔️ Bataille :</b> tour par tour. Cliquez sur une de vos unités (bord gauche), puis sur une case atteignable pour vous déplacer, ou sur un ennemi à portée pour attaquer. Le médecin soigne une unité alliée adjacente. Terminez par « Fin du tour ».<br><br>' +
+    '<b>💾 Sauvegarde :</b> automatique dans le navigateur (localStorage) — 100% hors ligne, aucune donnée envoyée en ligne.' +
+    '</div>';
+}
+function renderAide() { return '<h2>❓ Comment jouer</h2>' + aideHtml(); }
+
+/* ================= CARTE DU MONDE ================= */
+
+function renderCarte() {
+  const possedees = PROVINCES.filter(p => state.provinces[p.id] === 'joueur').length;
+  return '<h2>🗺️ Carte du monde — ' + possedees + '/12 provinces contrôlées</h2>' +
+    '<canvas id="carteCanvas" width="900" height="520"></canvas>' +
+    '<div class="legend">' +
+    '<span><span class="dot" style="background:' + FACTION_COLORS.joueur + '"></span>Vos territoires</span>' +
+    '<span><span class="dot" style="background:' + FACTION_COLORS.rouge + '"></span>' + FACTION_NAMES.rouge + '</span>' +
+    '<span><span class="dot" style="background:' + FACTION_COLORS.or + '"></span>' + FACTION_NAMES.or + '</span>' +
+    '<span><span class="dot" style="background:' + FACTION_COLORS.vert + '"></span>' + FACTION_NAMES.vert + '</span>' +
+    '</div>' +
+    '<p class="help" style="text-align:center;margin-top:8px">Cliquez sur une province ennemie <b>reliée</b> à votre territoire (ligne) pour préparer une attaque. Victoire = province capturée + revenus.</p>';
+}
+
+function dessinerCarte() {
+  const cv = document.getElementById('carteCanvas'); if (!cv) return;
+  const ctx = cv.getContext('2d');
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  const byId = {}; PROVINCES.forEach(p => byId[p.id] = p);
+  PROVINCES.forEach(p => p.adj.forEach(a => {
+    const q = byId[a];
+    const ally = state.provinces[p.id] === 'joueur' && state.provinces[q.id] === 'joueur';
+    const attaque = state.provinces[p.id] === 'joueur' && state.provinces[q.id] !== 'joueur';
+    ctx.strokeStyle = attaque ? '#a8c256' : (ally ? '#3f5a2f' : '#333d2c');
+    ctx.lineWidth = attaque ? 3 : 1.5;
+    if (attaque) { ctx.setLineDash([6, 4]); }
+    ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke(); ctx.setLineDash([]);
+  }));
+  PROVINCES.forEach(p => {
+    const own = state.provinces[p.id] === 'joueur';
+    ctx.fillStyle = FACTION_COLORS[state.provinces[p.id]];
+    ctx.beginPath(); ctx.arc(p.x, p.y, own ? 22 : 18, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = own ? '#d8ffb0' : '#000'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 11px Arial'; ctx.textAlign = 'center';
+    ctx.fillText(p.nom, p.x, p.y - 28);
+    if (!own) { ctx.font = '12px Arial'; ctx.fillText('⚔️' + p.force, p.x, p.y + 4); }
+    else { ctx.font = '12px Arial'; ctx.fillText('★', p.x, p.y + 4); }
+  });
+  cv.onclick = (e) => {
+    const r = cv.getBoundingClientRect();
+    const mx = (e.clientX - r.left) * (cv.width / r.width), my = (e.clientY - r.top) * (cv.height / r.height);
+    for (const p of PROVINCES) {
+      if (state.provinces[p.id] !== 'joueur' && Math.hypot(p.x - mx, p.y - my) <= 20) {
+        const adjacente = PROVINCES.some(q => state.provinces[q.id] === 'joueur' && q.adj.includes(p.id));
+        if (!adjacente) { msg = 'Province non adjacente à votre territoire !'; render(); return; }
+        if (totalArmee() === 0) { msg = 'Recrutez des unités avant d\'attaquer !'; render(); return; }
+        provinceCiblee = p.id; ecran = 'prepa'; msg = 'Préparez votre attaque sur ' + p.nom + ' : choisissez jusqu\'à ' + maxDeploiement() + ' unités.'; render(); return;
+      }
+    }
+  };
+}
+
+/* ================= BASE ================= */
+
+function renderBase() {
+  let html = '<h2>🏗️ Construction de la base</h2><div class="grid">';
+  for (const [id, b] of Object.entries(BUILDINGS)) {
+    const lvl = niveau(id); const maxed = lvl >= MAX_BUILD_LVL;
+    const cout = Math.round(b.cout * (lvl + 1));
+    html += '<div class="card"><h3>' + b.icone + ' ' + b.nom + '</h3>' +
+      '<div class="lvl">Niveau ' + lvl + ' / ' + MAX_BUILD_LVL + '</div>' +
+      '<p>' + b.desc + '</p>' +
+      '<div class="row"><button ' + (maxed || state.credits < cout ? 'disabled' : '') + ' onclick="construire(\'' + id + '\')">' +
+      (maxed ? 'Niveau max atteint' : 'Améliorer (' + cout + ' cr)') + '</button></div></div>';
+  }
+  return html + '</div>';
+}
+function construire(id) {
+  const lvl = niveau(id); const cout = Math.round(BUILDINGS[id].cout * (lvl + 1));
+  if (lvl >= MAX_BUILD_LVL || state.credits < cout) return;
+  state.credits -= cout; state.buildings[id] = lvl + 1; save();
+  msg = BUILDINGS[id].icone + ' ' + BUILDINGS[id].nom + ' amélioré au niveau ' + (lvl + 1) + ' !'; render();
+}
+
+/* ================= RECRUTEMENT ================= */
+
+function renderRecrutement() {
+  let html = '<h2>🪖 Recrutement — armée actuelle : ' + totalArmee() + ' unités</h2><div class="grid">';
+  for (const [id, u] of Object.entries(UNITS)) {
+    const bloque = (u.req && !state.research.includes(u.req)) || (u.usine && niveau('usine') === 0);
+    const c = coutUnite(id);
+    const coutTxt = (c.c ? c.c + ' cr ' : '') + (c.p ? c.p + ' pétrole ' : '') + (c.e ? c.e + ' énergie' : '');
+    html += '<div class="card"><h3>' + u.icone + ' ' + u.nom + ' <span class="lvl">(x' + (state.army[id] || 0) + ')</span></h3>' +
+      '<p>' + u.desc + '</p>' +
+      '<p>PV ' + u.hp + ' · ATK ' + u.atk + ' · Portée ' + u.rng + ' · Mouv ' + u.mv + '</p>' +
+      '<div class="row"><button ' + (bloque || !peutPayer(c) ? 'disabled' : '') + ' onclick="recruter(\'' + id + '\')">Recruter (' + coutTxt + ')</button></div>' +
+      (bloque ? '<p style="color:#c0392b;font-size:12px">🔒 ' + (u.usine ? 'Nécessite l\'Usine militaire' : 'Recherche requise') + '</p>' : '') +
+      '</div>';
+  }
+  return html + '</div>';
+}
+function recruter(id) {
+  const c = coutUnite(id);
+  if (!peutPayer(c)) return;
+  payer(c); state.army[id] = (state.army[id] || 0) + 1; save();
+  msg = UNITS[id].icone + ' ' + UNITS[id].nom + ' recruté !'; render();
+}
+
+/* ================= LABORATOIRE ================= */
+
+function renderLabo() {
+  if (niveau('labo') === 0) return '<h2>🔬 Laboratoire</h2><p class="help">Vous devez d\'abord construire un <b>Laboratoire</b> dans votre base pour effectuer des recherches.</p>';
+  let html = '<h2>🔬 Recherches technologiques</h2><div class="grid">';
+  for (const r of RESEARCH) {
+    const fait = state.research.includes(r.id);
+    const coutTxt = (r.cout.c ? r.cout.c + ' cr ' : '') + (r.cout.p ? r.cout.p + ' pétrole ' : '') + (r.cout.e ? r.cout.e + ' énergie' : '');
+    html += '<div class="card"><h3>' + r.icone + ' ' + r.nom + '</h3><p>' + r.desc + '</p>' +
+      '<div class="row"><button ' + (fait || !peutPayer(r.cout) ? 'disabled' : '') + ' onclick="rechercher(\'' + r.id + '\')">' +
+      (fait ? '✔ Recherchée' : 'Rechercher (' + coutTxt + ')') + '</button></div></div>';
+  }
+  return html + '</div>';
+}
+function rechercher(id) {
+  const r = RESEARCH.find(x => x.id === id);
+  if (!r || state.research.includes(id) || !peutPayer(r.cout)) return;
+  payer(r.cout); state.research.push(id); save();
+  msg = '🔬 Recherche "' + r.nom + '" terminée !'; render();
+}
+
+/* ================= PRÉPARATION DE BATAILLE ================= */
+
+let provinceCiblee = null;
+let selectionBataille = {};
+
+function renderPrepa() {
+  const p = PROVINCES.find(x => x.id === provinceCiblee);
+  let html = '<h2>⚔️ Préparation de l\'attaque : ' + p.nom + ' (' + FACTION_NAMES[state.provinces[p.id]] + ', force ⚔️' + p.force + ')</h2>';
+  html += '<p class="help">Choisissez les unités à engager (max ' + maxDeploiement() + '). Les unités tuées au combat sont perdues définitivement.</p><div class="grid">';
+  for (const [id, u] of Object.entries(UNITS)) {
+    const dispo = state.army[id] || 0; const sel = selectionBataille[id] || 0;
+    html += '<div class="card unit-pick"><div><h3>' + u.icone + ' ' + u.nom + '</h3><p>Disponible : ' + dispo + ' · Sélectionné : <span class="sel-count">' + sel + '</span></p></div>' +
+      '<div class="row">' +
+      '<button ' + (sel >= dispo ? 'disabled' : '') + ' onclick="pick(\'' + id + '\',1)">+</button>' +
+      '<button ' + (sel <= 0 ? 'disabled' : '') + ' onclick="pick(\'' + id + '\',-1)">−</button></div></div>';
+  }
+  const total = Object.values(selectionBataille).reduce((a, b) => a + b, 0);
+  html += '</div><div class="topbtns" style="margin-top:14px">' +
+    '<button class="primary" ' + (total === 0 ? 'disabled' : '') + ' onclick="lancerBataille()">🚀 Lancer l\'attaque (' + total + ' unités)</button>' +
+    '<button onclick="aller(\'carte\')">Annuler</button></div>';
+  return html;
+}
+function pick(id, d) {
+  const total = Object.values(selectionBataille).reduce((a, b) => a + b, 0);
+  const sel = selectionBataille[id] || 0;
+  if (d > 0 && (sel >= (state.army[id] || 0) || total >= maxDeploiement())) return;
+  if (d < 0 && sel <= 0) return;
+  selectionBataille[id] = sel + d; render();
+}
+
+/* ================= BATAILLE ================= */
+
+const BW = 12, BH = 8, CELL = 52;
+
+function lancerBataille() {
+  const p = PROVINCES.find(x => x.id === provinceCiblee);
+  const mesUnites = [];
+  for (const [id, n] of Object.entries(selectionBataille)) {
+    for (let i = 0; i < n; i++) {
+      state.army[id]--; if (state.army[id] <= 0) delete state.army[id];
+      mesUnites.push(id);
+    }
+  }
+  selectionBataille = {};
+  const force = p.force + Math.floor(state.tour / 4);
+  const ennemis = genererEnnemis(force);
+  const obstacles = genererObstacles();
+  const place = (count, x0, x1) => {
+    const cells = [];
+    for (let x = x0; x <= x1; x++) for (let y = 0; y < BH; y++) if (!obstacles.has(x + ',' + y)) cells.push({ x, y });
+    return cells;
+  };
+  const spotsP = place(0, 0, 1), spotsE = place(0, BW - 2, BW - 1);
+  const unites = [];
+  mesUnites.forEach((id, i) => {
+    const s = spotsP[i % spotsP.length];
+    unites.push({ id, team: 'joueur', x: s.x, y: s.y, hp: UNITS[id].hp + (id === 'medecin' ? 0 : 0), fait: false });
+  });
+  ennemis.forEach((id, i) => {
+    const s = spotsE[i % spotsE.length];
+    unites.push({ id, team: 'ennemi', x: s.x, y: s.y, hp: UNITS[id].hp, fait: false });
+  });
+  battle = { province: p.id, unites, obstacles, tourJoueur: true, selection: null, fini: false, log: [] };
+  ecran = 'bataille'; msg = 'Votre tour ! Sélectionnez une unité.'; save(); render();
+}
+
+function genererEnnemis(force) {
+  const pool = ['soldat'];
+  if (force >= 1) pool.push('soldat', 'mitrailleur');
+  if (force >= 2) pool.push('mitrailleur', 'sniper');
+  if (force >= 3) pool.push('tank', 'artillerie');
+  if (force >= 4) pool.push('tank', 'helico', 'artillerie');
+  if (force >= 5) pool.push('avion', 'helico', 'tank');
+  const n = Math.min(4 + force * 2, 12);
+  const out = [];
+  for (let i = 0; i < n; i++) out.push(pool[Math.floor(Math.random() * pool.length)]);
+  return out;
+}
+function genererObstacles() {
+  const obs = new Set();
+  const n = 8 + Math.floor(Math.random() * 4);
+  while (obs.size < n) {
+    const x = 2 + Math.floor(Math.random() * (BW - 4)), y = Math.floor(Math.random() * BH);
+    obs.add(x + ',' + y);
+  }
+  return obs;
+}
+
+function renderBataille() {
+  return '<h2>⚔️ Bataille — ' + (PROVINCES.find(p => p.id === battle.province).nom) + '</h2>' +
+    '<canvas id="batailleCanvas" width="' + (BW * CELL) + '" height="' + (BH * CELL) + '"></canvas>' +
+    '<div class="topbtns" style="margin-top:10px">' +
+    '<button class="primary" onclick="finDuTour()">Fin du tour ➜</button>' +
+    '<button class="danger" onclick="abandonnerBataille()">🏳️ Abandonner</button></div>';
+}
+
+function dessinerBataille() {
+  const cv = document.getElementById('batailleCanvas'); if (!cv || !battle) return;
+  const ctx = cv.getContext('2d');
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  for (let x = 0; x < BW; x++) for (let y = 0; y < BH; y++) {
+    ctx.fillStyle = (x + y) % 2 === 0 ? '#22331c' : '#1c2a17';
+    ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
+    if (battle.obstacles.has(x + ',' + y)) {
+      ctx.fillStyle = '#4a4436'; ctx.fillRect(x * CELL + 6, y * CELL + 6, CELL - 12, CELL - 12);
+    }
+  }
+  if (battle.selection) {
+    const u = battle.unites[battle.selection];
+    if (u) {
+      ctx.fillStyle = 'rgba(168,194,86,0.25)';
+      for (let x = 0; x < BW; x++) for (let y = 0; y < BH; y++)
+        if (Math.abs(x - u.x) + Math.abs(y - u.y) <= UNITS[u.id].mv && !occupe(x, y) && !battle.obstacles.has(x + ',' + y))
+          ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
+      ctx.fillStyle = 'rgba(255,80,80,0.30)';
+      for (const e of battle.unites) if (e.team === 'ennemi' && Math.abs(e.x - u.x) + Math.abs(e.y - u.y) <= UNITS[u.id].rng)
+        ctx.fillRect(e.x * CELL, e.y * CELL, CELL, CELL);
+    }
+  }
+  for (const u of battle.unites) {
+    const def = UNITS[u.id];
+    ctx.fillStyle = u.team === 'joueur' ? '#5aa84f' : '#c0392b';
+    ctx.beginPath(); ctx.arc(u.x * CELL + CELL / 2, u.y * CELL + CELL / 2, 16, 0, Math.PI * 2); ctx.fill();
+    if (battle.selection === battle.unites.indexOf(u)) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.stroke(); }
+    ctx.fillStyle = '#fff'; ctx.font = '16px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(def.icone, u.x * CELL + CELL / 2, u.y * CELL + CELL / 2 - 2);
+    ctx.fillStyle = '#000'; ctx.fillRect(u.x * CELL + 6, u.y * CELL + CELL - 9, CELL - 12, 4);
+    ctx.fillStyle = u.team === 'joueur' ? '#7dff6a' : '#ff6a5a';
+    ctx.fillRect(u.x * CELL + 6, u.y * CELL + CELL - 9, (CELL - 12) * Math.max(0, u.hp / def.hp), 4);
+    ctx.textBaseline = 'alphabetic';
+  }
+  cv.onclick = (e) => {
+    const r = cv.getBoundingClientRect();
+    const x = Math.floor((e.clientX - r.left) * (cv.width / r.width) / CELL);
+    const y = Math.floor((e.clientY - r.top) * (cv.height / r.height) / CELL);
+    clicBataille(x, y);
+  };
+}
+function occupe(x, y) { return battle.unites.some(u => u.x === x && u.y === y); }
+
+function clicBataille(x, y) {
+  if (!battle || battle.fini || !battle.tourJoueur) return;
+  const idx = battle.unites.findIndex(u => u.x === x && u.y === y);
+  if (battle.selection !== null) {
+    const u = battle.unites[battle.selection];
+    const dist = Math.abs(x - u.x) + Math.abs(y - u.y);
+    if (idx >= 0 && battle.unites[idx].team === 'ennemi' && dist <= UNITS[u.id].rng && !u.fait) return attaquer(battle.selection, idx);
+    if (idx === -1 && dist <= UNITS[u.id].mv && !battle.obstacles.has(x + ',' + y)) {
+      u.x = x; u.y = y; u.fait = true; battle.selection = null; render(); return;
+    }
+  }
+  if (idx >= 0 && battle.unites[idx].team === 'joueur') {
+    const u = battle.unites[idx];
+    if (UNITS[u.id].soigne && u.fait) { /* le médecin soigne au lieu d'attaquer */ }
+    battle.selection = idx; render(); return;
+  }
+  battle.selection = null; render();
+}
+
+function attaquer(ai, ei) {
+  const a = battle.unites[ai], e = battle.unites[ei];
+  const atkBonus = niveau('tourelle') * 2;
+  let degats = UNITS[a.id].atk + (a.team === 'joueur' ? atkBonus : 0) + Math.floor(Math.random() * 4);
+  if (UNITS[a.id].soigne) { /* le soignant ne fait pas de dégâts lourds */ }
+  e.hp -= degats;
+  a.fait = true;
+  if (e.hp <= 0) { battle.unites.splice(ei, 1); if (battle.selection === ei) battle.selection = null; }
+  else if (Math.abs(a.x - e.x) + Math.abs(a.y - e.y) === 1 && UNITS[e.id].rng >= 1) {
+    a.hp -= Math.ceil(UNITS[e.id].atk / 2);
+    if (a.hp <= 0) battle.unites.splice(ai, 1);
+  }
+  verifierFin(); render();
+}
+
+function soigner(ai, cibleIdx) {
+  const a = battle.unites[ai], t = battle.unites[cibleIdx];
+  t.hp = Math.min(UNITS[t.id].hp, t.hp + UNITS[a.id].soigne);
+  a.fait = true; verifierFin(); render();
+}
+
+function verifierFin() {
+  const resteJ = battle.unites.filter(u => u.team === 'joueur').length;
+  const resteE = battle.unites.filter(u => u.team === 'ennemi').length;
+  if (resteE === 0) terminerBataille(true);
+  else if (resteJ === 0) terminerBataille(false);
+}
+
+function finDuTour() {
+  if (!battle || battle.fini || !battle.tourJoueur) return;
+  battle.unites.forEach(u => { if (u.team === 'joueur') u.fait = false; });
+  battle.tourJoueur = false; render();
+  setTimeout(tourEnnemi, 350);
+}
+
+function tourEnnemi() {
+  if (!battle || battle.fini) return;
+  const ennemis = battle.unites.filter(u => u.team === 'ennemi');
+  for (const e of ennemis) {
+    if (!battle.unites.includes(e)) continue;
+    const cible = plusProcheEnnemi(e);
+    if (!cible) continue;
+    const dist = Math.abs(e.x - cible.x) + Math.abs(e.y - cible.y);
+    if (dist <= UNITS[e.id].rng) { attaquer(battle.unites.indexOf(e), battle.unites.indexOf(cible)); continue; }
+    const mv = UNITS[e.id].mv;
+    let best = null, bestD = dist;
+    for (let dx = -mv; dx <= mv; dx++) for (let dy = -mv; dy <= mv; dy++) {
+      if (Math.abs(dx) + Math.abs(dy) > mv || Math.abs(dx) + Math.abs(dy) === 0) continue;
+      const nx = e.x + dx, ny = e.y + dy;
+      if (nx < 0 || ny < 0 || nx >= BW || ny >= BH) continue;
+      if (battle.obstacles.has(nx + ',' + ny) || occupe(nx, ny)) continue;
+      const d = Math.abs(nx - cible.x) + Math.abs(ny - cible.y);
+      if (d < bestD) { bestD = d; best = { x: nx, y: ny }; }
+    }
+    if (best) { e.x = best.x; e.y = best.y; }
+    const d2 = Math.abs(e.x - cible.x) + Math.abs(e.y - cible.y);
+    if (d2 <= UNITS[e.id].rng && battle.unites.includes(cible)) attaquer(battle.unites.indexOf(e), battle.unites.indexOf(cible));
+  }
+  battle.unites.forEach(u => { if (u.team === 'joueur') u.fait = false; });
+  battle.tourJoueur = true;
+  if (!battle.fini) { msg = 'Votre tour !'; render(); }
+}
+
+function plusProcheEnnemi(e) {
+  let best = null, bd = 1e9;
+  for (const u of battle.unites) {
+    if (u.team !== 'joueur') continue;
+    const d = Math.abs(e.x - u.x) + Math.abs(e.y - u.y);
+    if (d < bd) { bd = d; best = u; }
+  }
+  return best;
+}
+
+function terminerBataille(victoire) {
+  battle.fini = true;
+  const p = PROVINCES.find(x => x.id === battle.province);
+  state.tour++;
+  const r = recevoirRevenus();
+  if (victoire) {
+    state.provinces[battle.province] = 'joueur';
+    if (niveau('hopital') > 0) {
+      for (const u of battle.unites) if (u.team === 'joueur')
+        u.hp = Math.min(UNITS[u.id].hp, u.hp + Math.ceil(UNITS[u.id].hp * 0.5 * niveau('hopital') / MAX_BUILD_LVL));
+    }
+    msg = '🏆 Victoire ! ' + p.nom + ' est à vous ! Revenus : +' + r.c + ' cr, +' + r.p + ' pétrole, +' + r.e + ' énergie.';
+  } else {
+    msg = '💀 Défaite... Vos unités engagées sont perdues. Revenus : +' + r.c + ' cr, +' + r.p + ' pétrole, +' + r.e + ' énergie.';
+  }
+  battle.unites.forEach(u => { if (u.team === 'joueur' && u.hp > 0) state.army[u.id] = (state.army[u.id] || 0) + 1; });
+  save();
+  const total = PROVINCES.length;
+  const possedees = PROVINCES.filter(x => state.provinces[x.id] === 'joueur').length;
+  setTimeout(() => {
+    if (possedees === total) {
+      app.innerHTML = '<div class="menu"><h1>👑 VICTOIRE MONDIALE ! 👑</h1>' +
+        '<p style="color:#ffd24a;font-size:18px">Vous contrôlez les ' + total + ' provinces du monde en ' + state.tour + ' batailles. Félicitations, Commandant !</p>' +
+        '<button class="primary" onclick="supprimerSauvegarde()">Rejouer</button></div>';
+    } else { ecran = 'carte'; battle = null; render(); }
+  }, 2500);
+  render();
+}
+
+function abandonnerBataille() {
+  if (!battle) return;
+  state.tour++;
+  const r = recevoirRevenus();
+  battle.unites.forEach(u => { if (u.team === 'joueur' && u.hp > 0) state.army[u.id] = (state.army[u.id] || 0) + 1; });
+  save(); battle = null; ecran = 'carte';
+  msg = 'Bataille abandonnée. Revenus : +' + r.c + ' cr, +' + r.p + ' pétrole, +' + r.e + ' énergie.'; render();
+}
+
+/* ================= DÉMARRAGE ================= */
+
+render();
+</script>
+</body>
+</html>
